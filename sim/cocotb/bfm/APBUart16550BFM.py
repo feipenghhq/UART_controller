@@ -56,7 +56,7 @@ class APBUart16550BFM:
             parity=parity_bits & 1,
             even_parity=(parity_bits >> 1) & 1,
             stick_parity=(parity_bits >> 2) & 1,
-            break_=self.config.break_enable,
+            break_enable=self.config.break_enable,
         )
         self.uart.connect(dut.clk, dut.uart_txd, dut.uart_rxd)
 
@@ -107,7 +107,14 @@ class APBUart16550BFM:
             # check data ready
             if data & 0x1:
                 break
+        # check other error status
+        overrun_err = (data >> 1) & 0x1
+        parity_err  = (data >> 2) & 0x1
+        frame_err   = (data >> 3) & 0x1
+        break_err   = (data >> 4) & 0x1
+        err = overrun_err or parity_err or frame_err or break_err
         # read RHR
         data, rsp = await self.apb.apb_read(Reg.RHR)
         assert rsp == 0
+        assert err == 0, f"Overrun: {overrun_err}. Parity: {parity_err}. Frame: {frame_err}. Break: {break_err}"
         return data

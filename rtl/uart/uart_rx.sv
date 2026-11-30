@@ -166,7 +166,7 @@ module uart_rx (
         rx_valid     <= rx_cmpl;
         break_error  <= rx_cmpl & ~(|{stop_bit, parity_bit, rx_data}); // all the received bits are zero
         frame_error  <= rx_cmpl & ~stop_bit;
-        parity_error <= rx_cmpl & ~(cfg_even_parity^(cfg_stick_parity ? parity_bit : parity_bit^(^rx_data)));
+        parity_error <= rx_cmpl & cfg_parity & ~(cfg_even_parity^(cfg_stick_parity ? parity_bit : parity_bit^(^rx_data)));
     end
 
     // check when stop bit complete

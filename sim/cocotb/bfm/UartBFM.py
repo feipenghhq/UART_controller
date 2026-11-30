@@ -15,13 +15,13 @@ from cocotb.triggers import FallingEdge, ReadWrite, RisingEdge, Timer
 
 class UartBFM:
 
-    def __init__(self, baud=115200, word=3, stop=0, parity=0, even_parity=0, stick_parity=0, break_=0, info=False):
+    def __init__(self, baud=115200, word=3, stop=0, parity=0, even_parity=0, stick_parity=0, break_enable=False, info=False):
         self.baud = baud
         self.stop = stop
         self.parity = parity
         self.even_parity = even_parity
         self.stick_parity = stick_parity
-        self.break_ = break_    # FIXME: Need to add break check
+        self.break_enable = break_enable
         self.info = info
 
         # time interval for each uart transfer bit (in ns)
@@ -43,10 +43,26 @@ class UartBFM:
         self.txd = txd
         self.rxd = rxd
 
-    async def send(self, data):
+    async def _send_break(self):
+        """
+        Send a break
+        """
+        if self.info:
+            self.txd._log.info("[UART BFM] Start sending break")
+
+        await ReadWrite()
+        self.rxd.value = 0
+        total_cycle = 1 + self.data_cnt + self.parity + self.stop_cnt
+        await Timer(self.interval * total_cycle, unit="ns")
+
+    async def send(self, data, set_break=False):
         """
         Send a data through Uart
         """
+
+        if set_break:
+            await self._send_break()
+            return
 
         data &= (1 << self.data_cnt) - 1 # Mask the data with corresponding width
         parity = (data.bit_count() & 1) ^ (1 - self.even_parity)
@@ -82,7 +98,7 @@ class UartBFM:
         if self.info:
             self.txd._log.info("[UART BFM] Complete sending byte")
 
-    async def receive(self, data_list=None, debug=False):
+    async def receive(self, data_list=None, expect_break = False, debug_data=False):
         """
         Receive a byte through Uart
         """
@@ -90,25 +106,27 @@ class UartBFM:
 
         data = 0
         parity_bit = 0
-        stop = 0
+        stop_bit = 0
 
         # wait for start condition
         await FallingEdge(self.txd)
         if self.info:
             self.rxd._log.info("[UartBFM] Start receiving data")
-
-        # move the sample point to the center of a bit
+        # sample the start bit at the middle of the bit
         await Timer(self.interval/2, unit='ns')
+        if int(self.txd.value) == 1:
+            assert False, "Start condition failed. TXD goes low but when sampled at middle, it becomes high"
 
         # Receive the data, lsb is received first
         for _ in range(self.data_cnt):
             await timer_one_baud
             bit = int(self.txd.value)
             data = data | (bit << _)
-            if debug:
+            if debug_data:
                 self.txd._log.info(f"[UartBFM] Received bit {_}: {bit}")
 
         # receive parity
+        parity_bit = 0
         if self.parity:
             await timer_one_baud
             parity_bit = int(self.txd.value)
@@ -117,26 +135,32 @@ class UartBFM:
                 1 - self.even_parity if self.stick_parity
                 else (data.bit_count() & 1) ^ (1 - self.even_parity)
             )
-            # Check parity error
-            assert parity_bit == expected_parity, "Parity Error"
 
         # Receive stop condition
         await timer_one_baud
-        stop = int(self.txd.value)
+        stop_bit = int(self.txd.value)  # Check the stop bit
         if (self.stop_cnt > 1):
             await Timer(self.interval * (self.stop_cnt - 1), unit='ns')
-        assert stop, "Frame Error"
 
-        # Check break error
-        if parity_bit == 0 and stop == 0 and data == 0:
-            assert False, "Frame Error"
+        # Check all the error in the end
+
+        skip_check = False
+        if data == 0 and parity_bit == 0 and stop_bit == 0:
+            if self.break_enable:
+                self.rxd._log.info("[UartBFM] Break detected and expected")
+                skip_check = True
+            else:
+                raise ValueError("Break Detected")
+        if not skip_check:
+            if self.parity and parity_bit != expected_parity:
+                raise ValueError("Parity Error")
+            if stop_bit == 0:
+                raise ValueError("Frame Error")
 
         if self.info:
             self.rxd._log.info(f"[UartBFM] Finished receiving data: {hex(data)}")
-
         if data_list != None:
             data_list.append(data)
-
         return data
 
 

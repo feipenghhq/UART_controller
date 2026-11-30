@@ -37,7 +37,8 @@ async def test_tx(dut, config):
     data &= (1 << config.data_bits) - 1
     await uart16550.write(data)
     rdata = await receive
-    assert rdata == data
+    if not config.break_enable:
+        assert rdata == data
 
 async def test_rx(dut, config):
     uart16550 = APBUart16550BFM(dut, config)
@@ -51,58 +52,52 @@ async def test_rx(dut, config):
     read = cocotb.start_soon(uart16550.read())
     await send
     rdata = await read
-    assert rdata == data
+    if not config.break_enable:
+        assert rdata == data
 
-#--------------------------------------
-# Test data width
-#--------------------------------------
+# -------------------------------------
+# Test all configuration
+# -------------------------------------
+
+CONFIGS = [
+    *[cocotb.Param(UartConfig(data_bits=n), name=f"{n}-bits") for n in range(5, 9)],    # Data width
+    *[cocotb.Param(UartConfig(parity=p), name=f"{p}-parity") for p in ("odd", "even", "mark", "space")],    # Parity bit
+    cocotb.Param(UartConfig(stop_bits=2), name="2-stop"),                # Stop bit - 2 bits
+    cocotb.Param(UartConfig(data_bits=5, stop_bits=2), name="1.5-stop"), # Stop bit - 1.5 bits
+    cocotb.Param(UartConfig(break_enable=True), name="break")
+]
 
 @cocotb.test()
-@cocotb.parametrize(config=[cocotb.Param(UartConfig(data_bits=width), name=f"{width}-bits") for width in range(5,9)])
-async def test_tx_data_with(dut, config):
+@cocotb.parametrize(config=CONFIGS)
+async def test_transmit(dut, config):
     await test_tx(dut, config)
 
 @cocotb.test()
-@cocotb.parametrize(config=[cocotb.Param(UartConfig(data_bits=width), name=f"{width}-bits") for width in range(5,9)])
-async def test_rx_data_with(dut, config):
+@cocotb.parametrize(config=CONFIGS)
+async def test_receive(dut, config):
     await test_rx(dut, config)
 
-#--------------------------------------
-# Test parity
-#--------------------------------------
+# -------------------------------------
+# Test Random combination
+# -------------------------------------
 
-PARITY = ("odd", "even", "mark", "space")
+DATA_BITS = (5, 6, 7, 8)
+PARITY_BITS = ("none", "odd", "even", "mark", "space")
+STOP_BITS = (1, 2)
+
+def random_config():
+    return UartConfig(data_bits=random.choice(DATA_BITS),
+                      stop_bits=random.choice(STOP_BITS),
+                      parity=random.choice(PARITY_BITS))
+
+CONFIGS_RANDOM = [random_config() for _ in range(10)]
 
 @cocotb.test()
-@cocotb.parametrize(config=[cocotb.Param(UartConfig(parity=parity), name=f"{parity}-parity") for parity in PARITY])
-async def test_tx_parity(dut, config):
+@cocotb.parametrize(config=CONFIGS_RANDOM)
+async def test_transmit_random(dut, config):
     await test_tx(dut, config)
 
 @cocotb.test()
-@cocotb.parametrize(config=[cocotb.Param(UartConfig(parity=parity), name=f"{parity}-parity") for parity in PARITY])
-async def test_rx_parity(dut, config):
-    await test_rx(dut, config)
-
-#--------------------------------------
-# Test Stop
-#--------------------------------------
-
-@cocotb.test()
-@cocotb.parametrize(config=[cocotb.Param(UartConfig(stop_bits=stop), name=f"{stop}-stop") for stop in (1, 2)])
-async def test_tx_stop(dut, config):
-    await test_tx(dut, config)
-
-@cocotb.test()
-@cocotb.parametrize(config=[cocotb.Param(UartConfig(stop_bits=stop), name=f"{stop}-stop") for stop in (1, 2)])
-async def test_rx_stop(dut, config):
-    await test_rx(dut, config)
-
-@cocotb.test()
-@cocotb.parametrize(config=[cocotb.Param(UartConfig(data_bits=5, stop_bits=2))])
-async def test_tx_1p5stop(dut, config):
-    await test_tx(dut, config)
-
-@cocotb.test()
-@cocotb.parametrize(config=[cocotb.Param(UartConfig(data_bits=5, stop_bits=2))])
-async def test_rx_1p5stop(dut, config):
+@cocotb.parametrize(config=CONFIGS_RANDOM)
+async def test_receive_random(dut, config):
     await test_rx(dut, config)
