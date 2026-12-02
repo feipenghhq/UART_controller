@@ -55,7 +55,7 @@ class UartBFM:
         total_cycle = 1 + self.data_cnt + self.parity + self.stop_cnt
         await Timer(self.interval * total_cycle, unit="ns")
 
-    async def send(self, data, set_break=False):
+    async def send(self, data, set_break=False, insert_parity=False, insert_frame=False):
         """
         Send a data through Uart
         """
@@ -86,13 +86,13 @@ class UartBFM:
         # send parity
         if self.parity:
             if self.stick_parity:
-                self.rxd.value = 1 - self.even_parity
+                self.rxd.value = (1 - self.even_parity) ^ insert_parity
             else:
-                self.rxd.value = parity
+                self.rxd.value = parity ^ insert_parity
             await timer_one_baud
 
         # send stop
-        self.rxd.value = 1
+        self.rxd.value = 1 ^ insert_frame
         await Timer(self.interval * self.stop_cnt, unit="ns")
 
         if self.info:
@@ -143,7 +143,6 @@ class UartBFM:
             await Timer(self.interval * (self.stop_cnt - 1), unit='ns')
 
         # Check all the error in the end
-
         skip_check = False
         if data == 0 and parity_bit == 0 and stop_bit == 0:
             if self.break_enable:
@@ -163,6 +162,12 @@ class UartBFM:
             data_list.append(data)
         return data
 
+    async def wait_half_stop(self):
+        """
+        The stop bit stops at the middle.
+        So use this helper function to pass the last half stop bit before checking any register values
+        """
+        await Timer(self.interval/2, unit='ns')
 
     async def loopback(self, dut):
         """
@@ -171,3 +176,13 @@ class UartBFM:
         while True:
             await RisingEdge(dut.clk)
             self.rxd.value = self.txd.value
+
+    async def receive_multiple(self, num):
+        data = []
+        for i in range(num):
+            data.append(await self.receive())
+        return data
+
+    async def send_multiple(self, data):
+        for d in data:
+            await self.send(d)

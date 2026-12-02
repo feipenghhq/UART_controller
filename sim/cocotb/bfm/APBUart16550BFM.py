@@ -64,6 +64,7 @@ class APBUart16550BFM:
         """
         Setup the test environment
         """
+        self.uart.rxd.value = 1
         await generate_reset_and_clock(self.dut, period=period)
         await self.config_div(period)
         await self.config_lcr()
